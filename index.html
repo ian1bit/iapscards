@@ -880,6 +880,10 @@ document.addEventListener('click',function(e){
     case 'tab':ui.view=t.dataset.v;stopAudio();render();break;
     case 'goto-lib':ui.view='lib';render();break;
     case 'test-voice':speak("Good morning! It's lovely weather today.",'en-GB','front');break;
+    case 'cl-edit':cloud.edit=true;cloud.avatar=(cloud.sess&&cloud.sess.avatar)||'';cloud.msg='';renderCloud();break;
+    case 'cl-editcancel':cloud.edit=false;cloud.avatar='';cloud.msg='';renderCloud();break;
+    case 'cl-nophoto':cloud.avatar='';renderCloud();break;
+    case 'cl-saveprof':cloudSaveProfile();break;
     case 'cl-go-up':cloud.mode='up';cloud.msg='';renderCloud();break;
     case 'cl-forgot':cloud.mode='reset1';cloud.msg='';renderCloud();break;
     case 'cl-back':cloud.mode='in';cloud.msg='';renderCloud();break;
@@ -888,7 +892,7 @@ document.addEventListener('click',function(e){
     case 'cl-in':cloudAuth('in');break;
     case 'cl-up':cloudAuth('up');break;
     case 'cl-sync':cloudSync(false);break;
-    case 'cl-out':clearTimeout(cloud.timer);cloud.sess=null;cloudStore();cloud.msg='Você saiu. Os dados continuam neste aparelho.';renderCloud();break;
+    case 'cl-out':clearTimeout(cloud.timer);cloud.edit=false;cloud.sess=null;cloudStore();cloud.msg='Você saiu. Os dados continuam neste aparelho.';renderCloud();break;
     case 'cl-keep-cloud':if(ui.cloudAsk){cloudApply(ui.cloudAsk);ui.cloudAsk=null;cloud.msg='Baixando áudios…';renderCloud();cloudAudioDown().then(function(){cloud.msg='Dados e áudios baixados da nuvem.';renderCloud()}).catch(function(e){cloud.msg=cloudErr(e);renderCloud()})}break;
     case 'cl-keep-local':ui.cloudAsk=null;cloud.msg='Enviando…';renderCloud();cloudPush().then(cloudAudioUp).then(function(){cloud.msg='Dados e áudios deste aparelho enviados para a nuvem.';renderCloud()}).catch(function(e){cloud.msg=cloudErr(e);renderCloud()});break;
     case 'bk-make':makeBackup();break;
@@ -1300,6 +1304,17 @@ function cloudAuth(mode){
     setSess(x.j);cloud.busy=false;cloud.msg='';cloud.mode='in';cloud.avatar='';renderCloud();cloudSync(true);
   }).catch(function(e){cloud.busy=false;cloud.msg=cloudErr(e);renderCloud()});
 }
+function cloudSaveProfile(){
+  var nm=(($('#cl-name')||{}).value||'').trim();
+  cloud.busy=true;cloud.msg='Salvando…';renderCloud();
+  cloudToken().then(function(tok){
+    return sbFetch('/auth/v1/user',{method:'PUT',body:JSON.stringify({data:{name:nm,avatar:cloud.avatar||''}})},tok);
+  }).then(function(r){return r.json().catch(function(){return {}}).then(function(j){
+    if(!r.ok)throw new Error(j.msg||j.message||'Não consegui salvar o perfil.');
+    cloud.sess.name=nm;cloud.sess.avatar=cloud.avatar||'';cloudStore();
+    cloud.busy=false;cloud.edit=false;cloud.avatar='';cloud.msg='Perfil atualizado.';renderCloud();
+  })}).catch(function(e){cloud.busy=false;cloud.msg=cloudErr(e);renderCloud()});
+}
 /* reduz a foto para 128x128 antes de guardar na conta */
 function cloudPhoto(file){
   if(!file)return;
@@ -1436,9 +1451,16 @@ function renderCloud(){
   var AV='display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--bg);border:1px solid var(--line);color:var(--accent);font-weight:600;flex:none';
   if(cloud.sess){
     var nm=cloud.sess.name||'', ini=(nm||cloud.sess.email||'?').charAt(0).toUpperCase();
+    if(cloud.edit){
+      h+='<div class="panel"><div style="font-weight:600;margin-bottom:10px">Editar perfil</div>';
+      h+='<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><div id="cl-prev" style="width:64px;height:64px;'+AV+'">'+(cloud.avatar?'<img src="'+esc(cloud.avatar)+'" alt="Sua foto" style="width:100%;height:100%;object-fit:cover">':esc(ini))+'</div><div style="min-width:0"><label for="cl-photo" class="small muted">Trocar foto</label><input class="in" type="file" id="cl-photo" accept="image/*">'+(cloud.avatar?'<button class="btn" data-act="cl-nophoto" style="margin-top:8px">Remover foto</button>':'')+'</div></div>';
+      h+='<div class="field"><label for="cl-name">Nome</label><input class="in" id="cl-name" autocomplete="name" value="'+esc(nm)+'"></div>';
+      h+='<div class="small muted" style="margin-bottom:12px;overflow-wrap:anywhere">'+esc(cloud.sess.email)+'</div>';
+      h+='<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="cl-saveprof"'+(cloud.busy?' disabled':'')+'>Salvar</button><button class="btn" data-act="cl-editcancel">Cancelar</button></div></div>';
+    }else
     h+='<div class="panel"><div style="display:flex;gap:12px;align-items:center"><div style="width:52px;height:52px;'+AV+'">'+(cloud.sess.avatar?'<img src="'+esc(cloud.sess.avatar)+'" alt="" style="width:100%;height:100%;object-fit:cover">':esc(ini))+'</div><div style="min-width:0"><div style="font-weight:600">'+esc(nm||'Minha conta')+'</div><div class="small muted" style="overflow-wrap:anywhere">'+esc(cloud.sess.email)+'</div></div></div>';
     if(ui.cloudAsk)h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn pri" data-act="cl-keep-cloud">Usar os dados da nuvem</button><button class="btn" data-act="cl-keep-local">Manter os deste aparelho</button></div>';
-    else h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn pri" data-act="cl-sync"'+(cloud.busy?' disabled':'')+'>Sincronizar agora</button><button class="btn" data-act="cl-out">Sair</button></div>';
+    else h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn pri" data-act="cl-sync"'+(cloud.busy?' disabled':'')+'>Sincronizar agora</button><button class="btn" data-act="cl-edit">Editar perfil</button><button class="btn" data-act="cl-out">Sair</button></div>';
     h+='</div>';
   }else if(cloud.mode==='up'){
     h+='<div class="panel"><div style="font-weight:600;margin-bottom:10px">Criar conta</div>';
